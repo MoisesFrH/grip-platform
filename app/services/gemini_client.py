@@ -29,6 +29,7 @@ Guardrails enforced here, not just described:
 
 from dataclasses import dataclass, field
 from typing import Any
+import json
 
 from google import genai
 from google.genai import types
@@ -126,20 +127,31 @@ class GeminiClient:
 
         tools_used: list[str] = []
         tool_results: dict[str, Any] = {}
-        response_parts: list[types.Part] = []
+        tool_lines: list[str] = []
 
         for call in function_calls:
             result = run_tool(call.name, tenant, **(call.args or {}))
             tools_used.append(call.name)
             tool_results[call.name] = result
-            response_parts.append(
-                types.Part.from_function_response(name=call.name, response=result)
+            tool_lines.append(
+                f"Resultado de {call.name}: "
+                + json.dumps(result, ensure_ascii=False, default=str)
             )
 
         # --- Turn 2: generate the grounded answer, no further tool calls ---
-        follow_up_contents = contents + [
-            first.candidates[0].content,
-            types.Content(role="user", parts=response_parts),
+        # The tool output goes back as plain text next to the patient's message,
+        # so no functionCall part (and no thought_signature) is needed.
+        follow_up_contents = contents[:-1] + [
+            types.Content(
+                role="user",
+                parts=[
+                    types.Part(text=user_message),
+                    types.Part(
+                        text="Datos devueltos por el sistema (responde SOLO con esto):\n"
+                        + "\n".join(tool_lines)
+                    ),
+                ],
+            )
         ]
         final_config = types.GenerateContentConfig(
             system_instruction=system_instruction,
