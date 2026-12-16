@@ -17,6 +17,7 @@ same convention as app.services.crm.
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
 
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from app.services.conversation_state import Actor, ConversationEvent, apply_tran
 from app.services.intent_classifier import IntentClassificationResult, classify_intent
 from app.services.intents import Intent, IntentCategory
 from app.services.safety_protocol import resolve_protocol_action
+logger = logging.getLogger(__name__)
 
 GENERIC_ADMIN_HANDOFF_MESSAGE = (
     "Voy a conectarte con alguien de nuestro equipo para ayudarte con esto. "
@@ -394,6 +396,12 @@ def process_inbound_message(
                 else:
                     crm.record_outbound_message(db, conversation, reply_text, sender=MessageSender.BOT)
             except Exception:
+                # Log the real error (traceback) so we can see why Gemini failed.
+                # Only the intent is logged, never the patient's message or phone.
+                logger.exception(
+                    "Gemini failed to answer category-A intent %s",
+                    classification.primary_intent.value,
+                )
                 # Fail closed: any Gemini failure (network, unsupported
                 # intent, malformed response) becomes a human handoff,
                 # never a guess or an empty reply.
